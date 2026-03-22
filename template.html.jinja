@@ -1,0 +1,59 @@
+<html>
+  <head>
+  <meta charset="UTF-8">
+  <style>
+    body {
+      margin: 40px auto;
+      max-width: 650px;
+      line-height: 1.6;
+      font-size: 18px;
+      font-family: serif;
+      color: #444;
+      padding: 0 10px;
+      background-color: #f3f3f3;
+    }
+    pre {
+      white-space: pre-wrap;       /* Since CSS 2.1 */
+      white-space: -moz-pre-wrap;  /* Mozilla, since 1999 */
+      white-space: -pre-wrap;      /* Opera 4-6 */
+      white-space: -o-pre-wrap;    /* Opera 7 */
+      word-wrap: break-word;       /* Internet Explorer 5.5+ */
+    }
+    a:link {
+      color: darkcyan
+    }
+    a:visited {
+      color: darkcyan;
+    }
+    h1,h2,h3 {
+      font-family: sans-serif; 
+    }
+    #byline {
+      font-family: monospace;
+    }
+  </style>
+</head>
+
+<body>
+  <p>New updates to your subscribed feeds have been identified!</p>
+  <header>
+    <h1>Updates</h1>
+  </header>
+
+  {% for f_o in feed_objects %}
+    <h2>{{ f_o.title }}</h2>
+    <em id="byline"><a href={{ f_o.source }}>{{ f_o.source }}</a></em>
+    {% for e in f_o.entries %}
+      <h3>{{ e.title }}</h3>
+      <p>
+        <em id="byline">{{e.author}} — {{ e.updated }}</em>
+      </p>
+      <p>{{ e.summary }}</p>
+      <p><a href="{{ e.link }}">Continue at {{ e.link }}</a></p>
+    {% endfor %}
+  {% endfor %}
+  <footer>
+    This email was sent from my_rss.
+  </footer>
+</body>
+</html>
