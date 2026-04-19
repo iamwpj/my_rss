@@ -31,6 +31,10 @@
     #byline {
       font-family: monospace;
     }
+    footer {
+      font-size: 80%;
+      color: gray;
+    }
   </style>
 </head>
 
@@ -49,11 +53,11 @@
         <em id="byline">{{e.author}} — {{ e.updated }}</em>
       </p>
       <p>{{ e.summary }}</p>
-      <p><a href="{{ e.link }}">Continue at {{ e.link }}</a></p>
+      <p><a href="{{e.link}}" target="_blank" rel="noopener noreferrer">Continue at {{ e.link }}</a></p>
     {% endfor %}
   {% endfor %}
   <footer>
-    This email was sent from my_rss.
+    <em>This email was sent from my_rss on {{ render_date }}.</em>
   </footer>
 </body>
 </html>

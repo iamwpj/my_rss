@@ -1,29 +1,23 @@
-import os
-from dotenv import load_dotenv
+# Supporting classes and functions
 from src.summarize import Summary
+from src.output import send_mail, dump_html
+
 # RSS
 import feedparser
+from feedparser import FeedParserDict
 
 # Date processing
-from datetime import datetime
-
-# Jinja
-from jinja2 import Template
-
-# Email
-from smtplib import SMTP_SSL
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
+from datetime import UTC, datetime, timedelta
 
 # Structs
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass
 from typing import List
 
-load_dotenv()
+# Config
+import dotenv
+import os
 
-with open('template.html.jinja','r') as f:
-    template = Template(f.read())
-
+dotenv.load_dotenv()
 
 @dataclass
 class FeedEntryObject:
@@ -31,19 +25,8 @@ class FeedEntryObject:
     updated: str
     author: str
     summary: str
-    body: str
     link: str
 
-
-    def __post_init__(self):
-        """__post_init__
-
-        Munge some of the text back into the human realm.
-        """
-        
-        self.title = self.title
-        self.summary = self.summary 
-        self.body = self.body
 
 @dataclass
 class FeedObject:
@@ -51,126 +34,100 @@ class FeedObject:
     title: str
     entries: List[FeedEntryObject]
 
-def send_mail(body: str, subject: str) -> dict:
-    """send_email
-    Not flexible. Configured for GMail, although
-    I suspect it would work just fine for a local
-    mail server too.
-    Returns a dict:
-        * Empty for success
-        * Otherwise an entry with error for each rejected recipient.
-    """
 
-    sending_server = os.environ['MAIL_SENDING_SERVER']
-        
-    msg = MIMEText(body)
-    msg['Subject'] = subject
-    msg['From'] = os.environ['SEND_FROM']
-    msg['To'] = os.environ['SEND_TO']
-
-    with SMTP_SSL(
-            host=sending_server,
-            port=465
-    ) as smtp_server:
-        smtp_server.login(
-            user=msg['From'],
-            password=os.environ['GMAIL_APP_PASS']
-        )
-        result = smtp_server.sendmail(
-            from_addr=msg['From'],
-            to_addrs=msg['To'],
-            msg=msg.as_string()
-        )
-
-    return result
-
-def dump_template_out(feed_objects: List[FeedObject]) -> None:   
-    
-    print(template.render(feed_objects=[asdict(x) for x in feed_objects]))
+def summary_builder(entry: FeedParserDict.entries) -> str:  # type: ignore
+    if entry.summary != entry.content[0].value:
+        return entry.summary
+    else:
+        return Summary(text=entry.content[0].value, length=2).summarize()
 
 
-def entry_builder(entry: str) -> FeedEntryObject:
-
+def entry_builder(entry: FeedParserDict.entries) -> FeedEntryObject:  # type: ignore
     return FeedEntryObject(
         title=entry.title,
-        updated=entry.updated if 'updated' in x else entry.published,
-        author=entry.author if 'author' in x else '',
-        summary=entry.summary if entry.summary != entry.content[0].value else Summary(
-                text=entry.content[0].value, 
-                length=2
-            ).summarize(),
-        body=entry.content[0].value,
-        link=entry.link
+        updated=entry.updated if "updated" in entry else entry.published,
+        author=entry.author if "author" in entry else "",
+        summary=summary_builder(entry),
+        link=entry.link,
     )
 
-def qualify_feed(feed: str) -> bool:
-    
-    if 'published' in feed.keys():
-        date_to_check = datetime(*feed.published_parsed)
-    elif 'updated' in feed.keys():
-        date_to_check = datetime(*feed.updated_parsed)
+
+def qualify_feed(feed: FeedParserDict) -> bool:
+
+    if "published_parsed" in feed.keys():
+        date_to_check = datetime(*feed.published_parsed[:7]).replace(tzinfo=UTC)  # type: ignore
+    elif "updated_parsed" in feed.keys():
+        date_to_check = datetime(*feed.updated_parsed[:7]).replace(tzinfo=UTC)  # type: ignore
     else:
+        print("Feed does not qualify based on update/published date")
         return False
-    
-    date_shift = dateime.now(UTC) - timedelta(hours=25)
+
+    date_shift = datetime.now(tz=UTC) - timedelta(hours=int(os.environ['REFRESH_HOURS']))  # type: ignore
 
     if date_to_check < date_shift:
         return False
     else:
         return True
 
-def qualify_entry(entry: str) -> bool:
-    repsonse = False
 
-    if 'sponsors' not in entry.id:
-        response = True
-    
-    if response:
-        if 'published' in entry.keys():
-            date_to_check = datetime.fromisoformat(entry.published)
-        elif 'updated' in entry.keys():
-            date_to_check = datetime.fromisoformat(entry.updated)
+def qualify_entry(entry: FeedParserDict.entry) -> bool:  # type: ignore
+    if "sponsors" not in entry.id:
+        if "published_parsed" in entry.keys():
+            date_to_check = datetime(*entry.published_parsed[:7]).replace(tzinfo=UTC)
+        elif "updated_parsed" in entry.keys():
+            date_to_check = datetime(*entry.updated_parsed[:7]).replace(tzinfo=UTC)
         else:
-            response = False
-    
-    if response:
-        date_shift = datetime.now(UTC) - timedelta(hours=25)
+            return False
+
+        date_shift = datetime.now(tz=UTC) - timedelta(hours=int(os.environ['REFRESH_HOURS']))  # type: ignore
         if date_to_check < date_shift:
-            response = False
+            return False
+        else:
+            return True
 
-    return response
+    else:
+        return False
 
-def feed_check(feed: str) -> bool:
+
+def feed_check(feed: FeedParserDict) -> bool:
     """feed_check
     I only support Atom feeds.
     * https://en.wikipedia.org/wiki/Atom_(web_standard)
     * https://www.ietf.org/rfc/rfc4287.txt
     """
-    
+
     if not feed.bozo:
-        if 'atom' in feed.version:
+        if "atom" in feed.version:
             return True
         else:
             return False
     else:
         return False
 
+
 def main():
 
-    sources=open('sources.txt','r').read().splitlines()
+    sources = open("sources.txt", "r").read().splitlines()
 
     feed_objects = []
     for source in sources:
         data = feedparser.parse(source)
-        if feed_check(feed=data) and qualify_feed(feed=data):
-            send_entries = [ x for x in entries if qualify_entry(x) ]
-            feed_objects.append(FeedObject(
-                source=data.feed.link,
-                title=data.feed.title,
-                entries=send_entries
-            ))
+        if feed_check(feed=data):
+            send_entries = [entry_builder(x) for x in data.entries if qualify_entry(x)]
+            if len(send_entries) > 0:
+                feed_objects.append(
+                    FeedObject(
+                        source=data.feed.link,  # type: ignore
+                        title=data.feed.title,  # type: ignore
+                        entries=send_entries,  # type: ignore
+                    )
+                )
 
-    dump_template_out(feed_objects=feed_objects)
+    send_mail(
+        body=dump_html(feed_objects=feed_objects), #type: ignore
+        subject="Feed Updates"
+    )
+
 
 if __name__ == "__main__":
     main()
